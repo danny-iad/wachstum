@@ -7,6 +7,10 @@ import {
   auszahlungen,
   eingezahlt,
   effektivPa,
+  etfAusschuettungen,
+  iso,
+  kurswert,
+  r2,
   naechsteAuszahlung,
   pd,
   planBei,
@@ -177,5 +181,56 @@ describe("Stichtage", () => {
     const l = stichtage(a, addTage(a, 365 * 4), [pd("2026-01-05")]);
     expect(tage(l[0], l[2])).toBe(30);
     expect(l.some((d) => +d === +pd("2026-01-05"))).toBe(true);
+  });
+});
+
+describe("Zinszahlung am Valutatag (30/360) mit Bonuszins", () => {
+  const bv = {
+    id: "bv", plattformId: "x", name: "BV Development Jinočany", startkapital: 5000, zinsPa: 14.5, bonusPa: 1.5,
+    startdatum: "2026-08-26", zinsModus: "monatlich", zinstermin: "stichtag", laufzeitEnde: "2027-08-26",
+  } as Position;
+  const bonus = { ...bv, id: "b", startkapital: 300 } as Position;
+  const tag = pd("2026-12-07");
+
+  it("zahlt 66,67 € pro Monat am 26. (5.000 × 16 % / 12)", () => {
+    const a = auszahlungen(bv, tag);
+    expect(a.map((x) => iso(x.datum))).toEqual(["2026-09-26", "2026-10-26", "2026-11-26"]);
+    a.forEach((x) => expect(r2(x.plan)).toBe(66.67));
+    expect(r2(ausgezahlt(bv, tag))).toBe(200);
+  });
+  it("Bonusposition 300 € zahlt 4,00 € pro Monat", () => expect(r2(naechsteAuszahlung(bonus, tag).betrag)).toBe(4));
+  it("nächste Zahlung am 26.12.2026", () => expect(iso(naechsteAuszahlung(bv, tag).datum)).toBe("2026-12-26"));
+  it("bis zur Fälligkeit 12 Zahlungen, 800 € Zinsertrag", () => {
+    const e = pd("2027-08-26");
+    expect(auszahlungen(bv, e).length).toBe(12);
+    expect(r2(ausgezahlt(bv, e))).toBe(800);
+    expect(r2(wertSoll(bv, pd("2030-01-01")))).toBe(5800);
+  });
+  it("Wert heute = Anlagebetrag + erhaltene + aufgelaufene Zinsen", () => {
+    expect(r2(aufgelaufen(bv, tag))).toBe(r2((66.666666 * 11) / 30));
+    expect(r2(wertSoll(bv, tag))).toBe(r2(5000 + 200 + (66.666666 * 11) / 30));
+  });
+});
+
+describe("Ausschüttender ETF", () => {
+  const etf = {
+    id: "a", plattformId: "x", name: "FTSE All-World Dist", startkapital: 10000, zinsPa: 6, startdatum: "2026-01-01",
+    zinsModus: "wiederanlage", sparrate: 0, ertrag: "ausschuettend", ausschuettungPa: 2, intervall: 3,
+  } as Position;
+  const d = pd("2027-01-01");
+  it("schüttet quartalsweise aus, Kurs wächst um Gesamtrendite − Ausschüttungsrendite", () => {
+    const a = etfAusschuettungen(etf, d);
+    expect(a.map((x) => iso(x.datum))).toEqual(["2026-04-01", "2026-07-01", "2026-10-01", "2027-01-01"]);
+    expect(r2(a[0].betrag)).toBe(r2(kurswert(etf, pd("2026-04-01")) * 0.005));
+    expect(r2(kurswert(etf, d))).toBe(r2(10000 * Math.pow(1 + 0.04 / 365, 365)));
+  });
+  it("Wert = Kurswert + Ausschüttungen, Saldo = Kurswert", () => {
+    expect(r2(wertSoll(etf, d))).toBe(r2(kurswert(etf, d) + ausgezahlt(etf, d)));
+    expect(r2(saldoAuf(etf, d))).toBe(r2(kurswert(etf, d)));
+  });
+  it("thesaurierend bleibt unverändert", () => {
+    const th = { ...etf, ertrag: undefined } as Position;
+    expect(r2(wertSoll(th, d))).toBe(r2(10000 * Math.pow(1 + 0.06 / 365, 365)));
+    expect(ausgezahlt(th, d)).toBe(0);
   });
 });

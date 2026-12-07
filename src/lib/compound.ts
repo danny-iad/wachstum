@@ -41,7 +41,13 @@ const minD = (a: Date, b: Date) => (a < b ? a : b);
 export const r2 = (v: number) => Math.round(v * 100) / 100;
 export const istEtf = (p: Position) => typeof p.sparrate === "number";
 export const istMonatlich = (p: Position) => p.zinsModus === "monatlich" && !istEtf(p);
-const rate = (p: Position) => p.zinsPa / 100;
+export const istAusschuettendEtf = (p: Position) => istEtf(p) && p.ertrag === "ausschuettend";
+/** Nominalzins + Bonuszins in Prozent. */
+export const zinsGesamt = (p: Position) => p.zinsPa + (istEtf(p) ? 0 : p.bonusPa ?? 0);
+/** Wachstum des Kapitals in Prozent. Beim ausschüttenden ETF ohne Ausschüttungsrendite (Kursrendite). */
+export const wachstumPa = (p: Position) => (istAusschuettendEtf(p) ? p.zinsPa - (p.ausschuettungPa ?? 0) : zinsGesamt(p));
+const rate = (p: Position) => zinsGesamt(p) / 100;
+const amStichtag = (p: Position) => p.zinstermin === "stichtag";
 
 /** Letzter Tag, an dem die Position wächst (Abschluss oder Laufzeitende), sonst null. */
 export function wachstumsEnde(p: Position): Date | null {
@@ -89,18 +95,58 @@ export function eingezahlt(p: Position, d: Date): number {
 
 /* ---------- Plan-Wert ---------- */
 
-export function wertSoll(p: Position, d: Date, o: Opt = PLAN): number {
+/** Kurswert eines ETF bzw. Saldo einer thesaurierenden Position (ohne Ausschüttungen). */
+export function kurswert(p: Position, d: Date, o: Opt = PLAN): number {
   const s0 = pd(p.startdatum);
   if (tage(s0, d) < 0) return 0;
   const bis = kappe(p, d);
   const n = tage(s0, bis);
-  if (istEtf(p)) {
-    let v = p.startkapital * faktor(p.zinsPa, n, o.zinsart);
-    for (const c of sparTermine(p, d)) v += p.sparrate! * faktor(p.zinsPa, tage(c, bis), o.zinsart);
-    return v;
+  const g = wachstumPa(p);
+  let v = p.startkapital * faktor(g, n, o.zinsart);
+  if (istEtf(p)) for (const c of sparTermine(p, d)) v += p.sparrate! * faktor(g, tage(c, bis), o.zinsart);
+  return v;
+}
+
+export function wertSoll(p: Position, d: Date, o: Opt = PLAN): number {
+  if (tage(pd(p.startdatum), d) < 0) return 0;
+  if (istMonatlich(p)) return p.startkapital + auszahlungen(p, d, PLAN).reduce((s, x) => s + x.plan, 0) + aufgelaufen(p, d);
+  if (istAusschuettendEtf(p)) return kurswert(p, d, o) + ausgezahlt(p, d, o);
+  return kurswert(p, d, o);
+}
+
+/* ---------- ETF-Ausschüttungen ---------- */
+
+/** Ausschüttungstermine eines ausschüttenden ETF bis d. */
+function ausschuettTermine(p: Position, d: Date): Date[] {
+  const out: Date[] = [];
+  if (!istAusschuettendEtf(p) || !(p.ausschuettungPa! > 0)) return out;
+  const s0 = pd(p.startdatum);
+  const bis = kappe(p, d);
+  const iv = p.intervall ?? 12;
+  for (let k = 1; k <= 1200; k++) {
+    const c = addMonate(s0, k * iv);
+    if (c > bis) break;
+    out.push(c);
   }
-  if (istMonatlich(p)) return p.startkapital * (1 + (rate(p) * n) / 365);
-  return p.startkapital * faktor(p.zinsPa, n, o.zinsart);
+  return out;
+}
+
+/** Ausschüttung = Kurswert am Termin × Ausschüttungsrendite × Intervall / 12. */
+export function etfAusschuettungen(p: Position, d: Date, o: Opt = PLAN): { datum: Date; betrag: number }[] {
+  const q = (p.ausschuettungPa ?? 0) / 100;
+  const iv = p.intervall ?? 12;
+  return ausschuettTermine(p, d).map((t) => ({ datum: t, betrag: (kurswert(p, t, o) * q * iv) / 12 }));
+}
+
+export function naechsteAusschuettung(p: Position, d: Date, o: Opt = PLAN): { datum: Date; betrag: number } | null {
+  if (!istAusschuettendEtf(p) || !(p.ausschuettungPa! > 0)) return null;
+  const s0 = pd(p.startdatum);
+  const iv = p.intervall ?? 12;
+  let t = addMonate(s0, iv);
+  for (let k = 2; t <= d && k < 1200; k++) t = addMonate(s0, k * iv);
+  const e = wachstumsEnde(p);
+  if (e && t > e) return null;
+  return { datum: t, betrag: (kurswert(p, t, o) * ((p.ausschuettungPa ?? 0) / 100) * iv) / 12 };
 }
 
 /* ---------- Monatliche Auszahlung ---------- */
@@ -108,6 +154,8 @@ export function wertSoll(p: Position, d: Date, o: Opt = PLAN): number {
 export type Auszahlung = { datum: Date; plan: number; echt: number | null; betrag: number };
 
 const tageszins = (p: Position) => (p.startkapital * rate(p)) / 365;
+/** Fester Monatsbetrag bei Zinstermin am Valutatag (30/360). */
+export const monatsbetrag = (p: Position) => (p.startkapital * rate(p)) / 12;
 
 /** Ist-Einträge einer monatlichen Position dem nächsten Monatsende zuordnen (max. 15 Tage). */
 function echteZuordnung(p: Position, termine: Date[]): Map<number, number> {
@@ -128,12 +176,20 @@ function echteZuordnung(p: Position, termine: Date[]): Map<number, number> {
   return m;
 }
 
-/** Monatsenden mit Auszahlung bis d (inklusive). */
+/** Zinstermine bis d (inklusive): Monatsenden oder Monatstag der Valuta. */
 function auszahlTermine(p: Position, d: Date): Date[] {
   const out: Date[] = [];
   if (!istMonatlich(p)) return out;
   const s0 = pd(p.startdatum);
   const bis = kappe(p, d);
+  if (amStichtag(p)) {
+    for (let k = 1; k <= 1200; k++) {
+      const c = addMonate(s0, k);
+      if (c > bis) break;
+      out.push(c);
+    }
+    return out;
+  }
   let y = s0.getFullYear();
   let m = s0.getMonth();
   for (let i = 0; i < 1200; i++) {
@@ -157,15 +213,26 @@ export function auszahlungen(p: Position, d: Date, o: Opt = PLAN): Auszahlung[] 
   const echt = echteZuordnung(p, auszahlTermine(p, addTage(d, 20)));
   let prev = pd(p.startdatum);
   return termine.map((t) => {
-    const plan = tageszins(p) * tage(prev, t);
+    const plan = amStichtag(p) ? monatsbetrag(p) : tageszins(p) * tage(prev, t);
     prev = t;
     const e = echt.has(+t) ? echt.get(+t)! : null;
     return { datum: t, plan, echt: e, betrag: o.basis === "ist" && e != null ? e : plan };
   });
 }
 
+/** Summe der Zinszahlungen bzw. ETF-Ausschüttungen bis d. */
 export const ausgezahlt = (p: Position, d: Date, o: Opt = PLAN) =>
-  auszahlungen(p, d, o).reduce((s, x) => s + x.betrag, 0);
+  istAusschuettendEtf(p)
+    ? etfAusschuettungen(p, d, o).reduce((s, x) => s + x.betrag, 0)
+    : auszahlungen(p, d, o).reduce((s, x) => s + x.betrag, 0);
+
+/** Nächster Zinstermin am Valutatag nach `letzte`. */
+function folgeStichtag(p: Position, letzte: Date): Date {
+  const s0 = pd(p.startdatum);
+  let k = 1;
+  while (addMonate(s0, k) <= letzte) k++;
+  return addMonate(s0, k);
+}
 
 /** Zinsen seit dem letzten Monatsende, noch nicht ausgezahlt. */
 export function aufgelaufen(p: Position, d: Date): number {
@@ -173,10 +240,12 @@ export function aufgelaufen(p: Position, d: Date): number {
   const bis = kappe(p, d);
   const t = auszahlTermine(p, d);
   const letzte = t.length ? t[t.length - 1] : pd(p.startdatum);
+  if (amStichtag(p)) return (monatsbetrag(p) * tage(letzte, bis)) / tage(letzte, folgeStichtag(p, letzte));
   return tageszins(p) * tage(letzte, bis);
 }
 
 export function naechsteAuszahlung(p: Position, d: Date): { datum: Date; betrag: number } {
+  if (amStichtag(p)) return { datum: folgeStichtag(p, d), betrag: monatsbetrag(p) };
   const t = auszahlTermine(p, d);
   const letzte = t.length ? t[t.length - 1] : pd(p.startdatum);
   const start = d < pd(p.startdatum) ? pd(p.startdatum) : d;
@@ -204,9 +273,12 @@ export function wertIst(p: Position, d: Date, o: Opt = PLAN): number {
   if (!e) return wertSoll(p, d, o);
   const ed = pd(e.datum);
   const bis = kappe(p, d);
-  let v = e.betrag * faktor(p.zinsPa, Math.max(0, tage(ed, bis)), o.zinsart);
+  const g = wachstumPa(p);
+  let v = e.betrag * faktor(g, Math.max(0, tage(ed, bis)), o.zinsart);
   if (istEtf(p))
-    for (const c of sparTermine(p, d)) if (c > ed) v += p.sparrate! * faktor(p.zinsPa, tage(c, bis), o.zinsart);
+    for (const c of sparTermine(p, d)) if (c > ed) v += p.sparrate! * faktor(g, tage(c, bis), o.zinsart);
+  // Beim ausschüttenden ETF ist der Ist-Eintrag der Depotwert. Ausschüttungen kommen dazu.
+  if (istAusschuettendEtf(p)) v += ausgezahlt(p, d, o);
   return v;
 }
 
@@ -215,7 +287,13 @@ export const wert = (p: Position, d: Date, o: Opt = PLAN) => (o.basis === "ist" 
 
 /** Saldo, der auf der Plattform liegt. Bei monatlicher Auszahlung Startkapital + aufgelaufen. */
 export const saldoAuf = (p: Position, d: Date, o: Opt = PLAN) =>
-  istMonatlich(p) ? (tage(pd(p.startdatum), d) < 0 ? 0 : p.startkapital + aufgelaufen(p, d)) : wert(p, d, o);
+  istMonatlich(p)
+    ? tage(pd(p.startdatum), d) < 0
+      ? 0
+      : p.startkapital + aufgelaufen(p, d)
+    : istAusschuettendEtf(p)
+      ? wert(p, d, o) - ausgezahlt(p, d, o)
+      : wert(p, d, o);
 
 /** Gewinn = Gesamtwert − eingezahltes Kapital. */
 export const gewinn = (p: Position, d: Date, o: Opt = PLAN) => wert(p, d, o) - eingezahlt(p, d);
@@ -276,7 +354,7 @@ export function realisiert(p: Position, abschluss: { datum: string; auszahlung: 
   const end = pd(abschluss.datum);
   const n = tage(pd(p.startdatum), end);
   const plan: Opt = { ...o, basis: "soll" };
-  const calc = istMonatlich(q) ? saldoAuf(q, end, plan) : wertSoll(q, end, plan);
+  const calc = istMonatlich(q) || istAusschuettendEtf(q) ? saldoAuf(q, end, plan) : wertSoll(q, end, plan);
   const g = abschluss.auszahlung - eingezahlt(q, end) + ausgezahlt(q, end, { ...o, basis: "ist" });
   const endB = p.startkapital + g;
   return {

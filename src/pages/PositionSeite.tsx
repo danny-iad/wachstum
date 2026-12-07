@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { bereich, Chart, Segment, type Serie, type Zeitraum } from "../components/Chart";
-import { Abweichung, Hero, Icon, Kachel, LoeschButton, modusText, Zurueck } from "../components/ui";
+import { Abweichung, Hero, Icon, INTERVALL, Kachel, laufzeitText, LoeschButton, modusText, zinsText, Zurueck } from "../components/ui";
 import {
   addMonate,
   addTage,
@@ -16,7 +16,6 @@ import {
   istZeilen,
   naechsteAuszahlung,
   pd,
-  r2,
   realisiert,
   saldoAuf,
   sparTermine,
@@ -27,11 +26,27 @@ import {
   wertSoll,
   aufgelaufen,
   ausgezahlt,
+  etfAusschuettungen,
+  istAusschuettendEtf,
+  kurswert,
+  monatsbetrag,
+  naechsteAusschuettung,
+  wachstumPa,
+  zinsGesamt,
+  PLAN,
 } from "../lib/compound";
 import { eur, fd, num, pct, sg, zins } from "../lib/format";
 import type { Position } from "../lib/types";
 import { positionFarbe, useStore } from "../store";
 import { NichtGefunden } from "./NichtGefunden";
+
+/** Prognose-Zeitpunkte: +1/+5/+10 Jahre, bei fester Laufzeit nur bis zur Fälligkeit und die Fälligkeit selbst. */
+function prognosePunkte(p: Position, t: Date, jahre: number[]): [string, Date][] {
+  const e = p.laufzeitEnde ? pd(p.laufzeitEnde) : null;
+  const out: [string, Date][] = jahre.map((j) => [`+${j} J Prognose`, addTage(t, 365 * j)] as [string, Date]).filter(([, d]) => !e || d < e);
+  if (e && e > t) out.push([`Fälligkeit ${fd(e)}`, e]);
+  return out;
+}
 
 export function PositionSeite() {
   const { id = "" } = useParams();
@@ -125,7 +140,16 @@ function PositionAktiv({ p }: { p: Position }) {
   const K = eingezahlt(p, t);
   const hW = idx != null ? (v.series[0].vals[idx] ?? W) : W;
   const hK = idx != null ? eingezahlt(p, v.ds[idx]) : K;
-  const heroLabel = idx != null ? `Wert am ${fd(v.ds[idx])}` : etf ? (p.zinsPa > 0 ? "Wert (mit Renditeannahme)" : "Wert (nur Einzahlungen)") : mo ? "Gesamtwert aus Saldo und Auszahlungen" : "Saldo";
+  const heroLabel =
+    idx != null
+      ? `Wert am ${fd(v.ds[idx])}`
+      : etf
+        ? p.zinsPa > 0
+          ? istAusschuettendEtf(p) ? "Depotwert + Ausschüttungen (mit Renditeannahme)" : "Depotwert (mit Renditeannahme)"
+          : "Wert (nur Einzahlungen)"
+        : mo
+          ? "Anlagebetrag + Zinsen bisher"
+          : "Saldo";
 
   return (
     <div className="stack">
@@ -134,8 +158,7 @@ function PositionAktiv({ p }: { p: Position }) {
         <div className="eyebrow">{plattform(p.plattformId)?.name}</div>
         <h1 className="name">{p.name}</h1>
         <p className="muted small">
-          {etf ? `Sparplan ${eur(p.sparrate!)} pro Monat` : `${zins(p.zinsPa)} p.a. · ${modusText(p)}`} · seit {fd(s0)}
-          {p.laufzeitEnde && ` · Laufzeit bis ${fd(pd(p.laufzeitEnde))}`}
+          {etf ? `Sparplan ${eur(p.sparrate!)} pro Monat · ${modusText(p)}` : `${zinsText(p)} p.a. · ${modusText(p)}`} · Valuta {fd(s0)} · {laufzeitText(p)}
         </p>
       </div>
       {n < 0 && <div className="notice">Startet am {fd(s0)}. Bis dahin zählt die Position 0 €.</div>}
@@ -168,7 +191,7 @@ function IstKarte({ p }: { p: Position }) {
   const { opt } = useStore();
   const rows = istZeilen(p, opt).reverse();
   const mo = istMonatlich(p);
-  const art = mo ? "die erhaltene Auszahlung" : istEtf(p) ? "den aktuellen Marktwert" : "den aktuellen Kontostand";
+  const art = mo ? "die erhaltene Zinszahlung" : istAusschuettendEtf(p) ? "den aktuellen Depotwert (ohne Ausschüttungen)" : istEtf(p) ? "den aktuellen Depotwert" : "den aktuellen Kontostand";
   const eff = effektiveRenditeIst(p);
   const top = rows[0];
   return (
@@ -184,7 +207,7 @@ function IstKarte({ p }: { p: Position }) {
             <div className="tile"><span>Abweichung zum Plan</span><div style={{ fontSize: 15 }}><Abweichung diff={top.diff} prozent={top.pct} /></div></div>
           </div>
           {eff != null && tage(pd(p.startdatum), pd(top.datum)) > 30 && (
-            <p className="small muted">Effektiv {num(eff * 100, 2)} % pro Jahr (Ist) gegenüber {num(effektivPa(p.zinsPa, opt.zinsart) * 100, 2)} % (Plan).</p>
+            <p className="small muted">Effektiv {num(eff * 100, 2)} % pro Jahr (Ist) gegenüber {num(effektivPa(zinsGesamt(p), opt.zinsart) * 100, 2)} % (Plan).</p>
           )}
           <div>
             {rows.map((x) => (
@@ -214,7 +237,7 @@ function PrognoseTabelle({ p, titel, spalte, meilensteine }: { p: Position; tite
   const rows: [string, number, string][] = [
     ...ms.map(([l, d]) => [l, wertSoll(p, d, opt), ""] as [string, number, string]),
     ["Heute", wert(p, t, opt), "now"],
-    ...[1, 5, 10].map((j) => [`+${j} J Prognose`, wert(p, addTage(t, 365 * j), opt), "fc"] as [string, number, string]),
+    ...prognosePunkte(p, t, [1, 5, 10]).map(([l, d]) => [l, wert(p, d, opt), "fc"] as [string, number, string]),
   ];
   return (
     <div className="card stack" style={{ gap: 6 }}>
@@ -245,12 +268,13 @@ function WiederanlageTeil({ p }: { p: Position }) {
   const n = Math.max(0, tage(pd(p.startdatum), t));
   const K = p.startkapital;
   const w = wert(p, t, opt);
-  const r = p.zinsPa / 100;
+  const zg = zinsGesamt(p);
+  const r = zg / 100;
   const eff = opt.zinsart === "effektiv";
   return (
     <>
       <div className="tiles t3">
-        <Kachel titel="Startkapital">{eur(K)}</Kachel>
+        <Kachel titel="Anlagebetrag">{eur(K)}</Kachel>
         <Kachel titel="Zinsen bisher" className="plus">{sg(w - K)}</Kachel>
         <Kachel titel="Pro Tag heute" className="plus">{sg((saldoAuf(p, t, opt) * r) / 365)}</Kachel>
       </div>
@@ -260,16 +284,16 @@ function WiederanlageTeil({ p }: { p: Position }) {
         <h2>Rechenweg</h2>
         {eff ? (
           <>
-            <p className="muted">Der Zinssatz gilt als effektiver Jahreszins. Nach 365 Tagen sind es genau {zins(p.zinsPa)}.</p>
-            <div className="formula"><b>Saldo = Startkapital × (1 + Zinssatz)<sup>Tage ÷ 365</sup></b></div>
+            <p className="muted">Der Zinssatz gilt als effektiver Jahreszins. Nach 365 Tagen sind es genau {zins(zg)}.</p>
+            <div className="formula"><b>Saldo = Anlagebetrag × (1 + Zinssatz)<sup>Tage ÷ 365</sup></b></div>
             <div className="formula">{eur(K)} × (1 + {dez(r)})<sup>{n} ÷ 365</sup> = <b>{eur(wertSoll(p, t, opt))}</b></div>
           </>
         ) : (
           <>
             <p className="muted">
-              Jeden Tag wird der Tageszins von {num(p.zinsPa / 365, 4)} % ({zins(p.zinsPa)} ÷ 365) auf den aktuellen Saldo gutgeschrieben. Effektiv ergibt das {num(effektivPa(p.zinsPa, "nominal") * 100, 2)} % pro Jahr.
+              Thesaurierend: Jeden Tag wird der Tageszins von {num(zg / 365, 4)} % ({zins(zg)}{p.bonusPa ? ` inkl. ${zins(p.bonusPa)} Bonus` : ""} ÷ 365) dem Saldo gutgeschrieben und ab dann mitverzinst (Zinseszins). Effektiv ergibt das {num(effektivPa(zg, "nominal") * 100, 2)} % pro Jahr.
             </p>
-            <div className="formula"><b>Saldo = Startkapital × (1 + Zinssatz ÷ 365)<sup>Tage</sup></b></div>
+            <div className="formula"><b>Saldo = Anlagebetrag × (1 + Zinssatz ÷ 365)<sup>Tage</sup></b></div>
             <div className="formula">{eur(K)} × (1 + {dez(r)} ÷ 365)<sup>{n}</sup> = <b>{eur(wertSoll(p, t, opt))}</b></div>
           </>
         )}
@@ -284,27 +308,40 @@ function MonatlichTeil({ p }: { p: Position }) {
   const t = heute();
   const n = Math.max(0, tage(pd(p.startdatum), t));
   const K = p.startkapital;
-  const r = p.zinsPa / 100;
+  const zg = zinsGesamt(p);
+  const r = zg / 100;
+  const st = p.zinstermin === "stichtag";
   const pays = auszahlungen(p, t, opt).reverse();
   const np = naechsteAuszahlung(p, t);
   const auf = aufgelaufen(p, t);
+  const ende = p.laufzeitEnde ? pd(p.laufzeitEnde) : null;
+  const npGilt = !ende || np.datum <= ende;
+  const bisEnde = ende ? auszahlungen(p, ende, PLAN).reduce((s, x) => s + x.plan, 0) + aufgelaufen(p, ende) : null;
   return (
     <>
       <div className="tiles t3">
-        <Kachel titel="Auf Plattform">{eur(r2(saldoAuf(p, t, opt)))}</Kachel>
-        <Kachel titel="Ausgezahlt" className="plus">{sg(ausgezahlt(p, t, opt))}</Kachel>
-        <Kachel titel="Aufgelaufen" className="plus">{sg(auf)}</Kachel>
+        <Kachel titel="Anlagebetrag">{eur(K)}</Kachel>
+        <Kachel titel={`Zinsen erhalten (${pays.length})`} className="plus">{sg(ausgezahlt(p, t, opt))}</Kachel>
+        <Kachel titel="Stückzinsen" className="plus">{sg(auf)}</Kachel>
       </div>
-      <div className="card" style={{ background: "var(--soft)" }}>
-        <div className="small" style={{ fontWeight: 600, color: "var(--soft-ink)" }}>Nächste Auszahlung</div>
-        <div className="row between" style={{ marginTop: 4 }}>
-          <span style={{ fontSize: 20, fontWeight: 600 }}>{fd(np.datum)}</span>
-          <span style={{ fontSize: 17, fontWeight: 600 }}>ca. {eur(np.betrag)}</span>
+      {npGilt && (
+        <div className="card" style={{ background: "var(--soft)" }}>
+          <div className="small" style={{ fontWeight: 600, color: "var(--soft-ink)" }}>Nächste Zinszahlung</div>
+          <div className="row between" style={{ marginTop: 4 }}>
+            <span style={{ fontSize: 20, fontWeight: 600 }}>{fd(np.datum)}</span>
+            <span style={{ fontSize: 17, fontWeight: 600 }}>{st ? "" : "ca. "}{eur(np.betrag)}</span>
+          </div>
+          <p className="small muted" style={{ marginTop: 2 }}>Seit der letzten Zahlung sind {eur(auf)} Stückzinsen aufgelaufen.</p>
         </div>
-        <p className="small muted" style={{ marginTop: 2 }}>Bis heute sind {eur(auf)} aufgelaufen.</p>
-      </div>
+      )}
+      {ende && bisEnde != null && (
+        <div className="tiles t2">
+          <Kachel titel={`Zinsertrag bis Fälligkeit ${fd(ende)}`} className="plus">{sg(bisEnde)}</Kachel>
+          <Kachel titel="Rückzahlung + Zinsen gesamt">{eur(K + bisEnde)}</Kachel>
+        </div>
+      )}
       <div className="card stack" style={{ gap: 4 }}>
-        <h2 style={{ marginBottom: 6 }}>Auszahlungen</h2>
+        <h2 style={{ marginBottom: 6 }}>Zinszahlungen</h2>
         {pays.length ? (
           <>
             {(alle ? pays : pays.slice(0, 4)).map((x) => (
@@ -321,23 +358,35 @@ function MonatlichTeil({ p }: { p: Position }) {
             ))}
             {pays.length > 4 && (
               <button type="button" className="linkbtn" onClick={() => setAlle((a) => !a)}>
-                {alle ? "Weniger anzeigen" : `Alle ${pays.length} Auszahlungen anzeigen`}
+                {alle ? "Weniger anzeigen" : `Alle ${pays.length} Zinszahlungen anzeigen`}
               </button>
             )}
           </>
         ) : (
-          <p className="muted">Noch keine Auszahlung. Die erste folgt am Monatsende.</p>
+          <p className="muted">Noch keine Zinszahlung. Die erste folgt am {fd(np.datum)}.</p>
         )}
         <p className="small muted">{z_hinweis(opt.basis)}</p>
       </div>
-      <PrognoseTabelle p={p} titel="Prognose" spalte="Gesamtwert" meilensteine={false} />
+      <PrognoseTabelle p={p} titel="Prognose" spalte="Wert" meilensteine={false} />
       <div className="card stack" style={{ gap: 10 }}>
         <h2>Rechenweg</h2>
-        <p className="muted">
-          Der Saldo bleibt bei {eur(K)}. Jeden Tag laufen {eur((K * r) / 365)} Zinsen auf ({eur(K)} × {zins(p.zinsPa)} ÷ 365). Am Monatsende zahlt die Plattform sie aus. Es gibt keinen Zinseszins.
-        </p>
-        <div className="formula"><b>Gesamtwert = Startkapital × (1 + Zinssatz × Tage ÷ 365)</b></div>
-        <div className="formula">{eur(K)} × (1 + {dez(r)} × {n} ÷ 365) = <b>{eur(wertSoll(p, t, opt))}</b></div>
+        {st ? (
+          <>
+            <p className="muted">
+              Ausschüttend mit festem Zinstermin: Die Plattform zahlt jeden Monat am {pd(p.startdatum).getDate()}. denselben Betrag (Zinsmethode 30/360). Der Anlagebetrag bleibt bei {eur(K)}, es gibt keinen Zinseszins.
+            </p>
+            <div className="formula"><b>Zinszahlung = Anlagebetrag × Zinssatz ÷ 12</b></div>
+            <div className="formula">{eur(K)} × {zins(zg)}{p.bonusPa ? ` (${zins(p.zinsPa)} + ${zins(p.bonusPa)} Bonus)` : ""} ÷ 12 = <b>{eur(monatsbetrag(p))}</b></div>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              Ausschüttend am Monatsende, taggenau (Zinsmethode act/365): Jeden Tag laufen {eur((K * r) / 365)} Zinsen auf ({eur(K)} × {zins(zg)} ÷ 365). Am Monatsende zahlt die Plattform sie aus. Der Anlagebetrag bleibt gleich, es gibt keinen Zinseszins.
+            </p>
+            <div className="formula"><b>Anlagebetrag + Zinsen = Anlagebetrag × (1 + Zinssatz × Tage ÷ 365)</b></div>
+            <div className="formula">{eur(K)} × (1 + {dez(r)} × {n} ÷ 365) = <b>{eur(wertSoll(p, t, opt))}</b></div>
+          </>
+        )}
       </div>
     </>
   );
@@ -367,26 +416,34 @@ function EtfTeil({ p }: { p: Position }) {
   const cnt = sparTermine(p, t).length;
   const naechste = addMonate(pd(p.startdatum), cnt + 1);
   const r = p.zinsPa;
+  const aus = istAusschuettendEtf(p);
+  const g = wachstumPa(p);
+  const na = naechsteAusschuettung(p, t, opt);
+  const ausBisher = etfAusschuettungen(p, t, opt);
   const rows: [string, number, number, string][] = [
     ["Heute", w, inv, "now"],
-    ...[1, 3, 5, 10].map((j) => {
-      const d = addTage(t, 365 * j);
-      return [`+${j} J Prognose`, wert(p, d, opt), eingezahlt(p, d), "fc"] as [string, number, number, string];
-    }),
+    ...prognosePunkte(p, t, [1, 3, 5, 10]).map(([l, d]) => [l, wert(p, d, opt), eingezahlt(p, d), "fc"] as [string, number, number, string]),
   ];
   return (
     <>
       <div className="tiles t3">
         <Kachel titel="Eingezahlt">{eur(inv)}</Kachel>
         <Kachel titel="Zuwachs" className={w - inv >= 0 ? "plus" : "minus"}>{sg(w - inv)}</Kachel>
-        <Kachel titel="Nächste Sparrate">{p.sparrate! > 0 ? fd(naechste) : "–"}</Kachel>
+        <Kachel titel="Nächste Sparrate">{p.sparrate! > 0 && (!p.laufzeitEnde || naechste <= pd(p.laufzeitEnde)) ? fd(naechste) : "–"}</Kachel>
       </div>
+      {aus && (
+        <div className="tiles t3">
+          <Kachel titel="Depotwert">{eur(kurswert(p, t, opt))}</Kachel>
+          <Kachel titel={`Ausschüttungen (${ausBisher.length})`} className="plus">{sg(ausgezahlt(p, t, opt))}</Kachel>
+          <Kachel titel={na ? `Nächste ${fd(na.datum)}` : "Nächste Ausschüttung"}>{na ? "ca. " + eur(na.betrag) : "–"}</Kachel>
+        </div>
+      )}
       <IstKarte p={p} />
       <div className="card" style={{ background: "var(--soft)" }}>
         <div className="small" style={{ fontWeight: 600, color: "var(--soft-ink)" }}>Annahme</div>
         <p style={{ marginTop: 4 }}>
           {r > 0
-            ? `Du rechnest mit ${zins(r)} Rendite pro Jahr. Ein ETF-Wert schwankt. Die Annahme ist keine Prognose im Sinn einer Zusage, der echte Wert kann unter deinen Einzahlungen liegen.`
+            ? `Du rechnest mit ${zins(r)} Gesamtrendite pro Jahr${aus ? `, davon ${zins(p.ausschuettungPa ?? 0)} Ausschüttungsrendite (${INTERVALL[p.intervall ?? 12]} ausgezahlt) und ${zins(g)} Kursrendite` : ""}. Ein ETF-Wert schwankt. Die Annahme ist keine Prognose im Sinn einer Zusage, der echte Wert kann unter deinen Einzahlungen liegen.`
             : "Du rechnest ohne Rendite. Die Prognose zählt nur deine Einzahlungen. Trage im Bearbeiten-Formular eine Annahme ein, wenn du eine Simulation willst."}
         </p>
       </div>
@@ -410,11 +467,12 @@ function EtfTeil({ p }: { p: Position }) {
         <h2>Rechenweg</h2>
         <p className="muted">
           Am Tag des Startdatums kommen jeden Monat {eur(p.sparrate!)} dazu.{" "}
-          {r > 0 ? `Jede Einzahlung wächst ab ihrem Tag mit dem Tageszins von ${num(r / 365, 4)} % (${zins(r)} ÷ 365).` : "Ohne Rendite bleibt jede Einzahlung unverändert."}
+          {g > 0 || r > 0 ? `Jede Einzahlung wächst ab ihrem Tag mit dem Tageszins von ${num(g / 365, 4)} % (${zins(g)} ÷ 365).` : "Ohne Rendite bleibt jede Einzahlung unverändert."}
+          {aus && ` Ausschüttend: Der Kurs wächst nur um die Kursrendite (Gesamtrendite − Ausschüttungsrendite). ${INTERVALL[p.intervall ?? 12].replace(/^./, (c) => c.toUpperCase())} werden Depotwert × ${zins(p.ausschuettungPa ?? 0)} × ${p.intervall ?? 12} ÷ 12 ausgeschüttet.`}
         </p>
-        <div className="formula"><b>Wert = Startbetrag × q<sup>Tage</sup> + Σ Sparrate × q<sup>Tage seit Einzahlung</sup></b></div>
+        <div className="formula"><b>Depotwert = Startbetrag × q<sup>Tage</sup> + Σ Sparrate × q<sup>Tage seit Einzahlung</sup></b></div>
         <div className="formula">
-          q = 1 + {num(r / 100, 3)} ÷ 365 = {num(1 + r / 100 / 365, 6)}<br />
+          q = 1 + {num(g / 100, 3)} ÷ 365 = {num(1 + g / 100 / 365, 6)}<br />
           {cnt} Sparraten bisher, {eur(inv)} eingezahlt
         </div>
       </div>

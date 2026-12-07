@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Chart, Legende, Segment, type Zeitraum } from "../components/Chart";
-import { Abweichung, Avatar, chipText, Hero, Icon, PlanChip } from "../components/ui";
+import { Abweichung, Avatar, chipText, Hero, Icon, PlanChip, zinsText } from "../components/ui";
 import {
   addTage,
   aktiv,
@@ -17,7 +17,7 @@ import {
   wert,
 } from "../lib/compound";
 import { verlauf } from "../lib/diagramm";
-import { eur, fd, sg, zins } from "../lib/format";
+import { eur, fd, sg } from "../lib/format";
 import type { Position } from "../lib/types";
 import { plattformFarbe, strich, useStore } from "../store";
 
@@ -71,7 +71,7 @@ export function Uebersicht() {
       {abgelaufen.map((p) => (
         <div className="notice" role="status" key={p.id}>
           <span style={{ flex: 1, minWidth: 200 }}>
-            Projekt <b>{p.name}</b> ist abgelaufen (seit {fd(pd(p.laufzeitEnde!))}).
+            <b>{p.name}</b> ist seit {fd(pd(p.laufzeitEnde!))} fällig. Erfasse die Rückzahlung.
           </span>
           <Link to={`/position/${p.id}/abschliessen`}>Abschliessen</Link>
         </div>
@@ -200,7 +200,7 @@ export function Abgeschlossen({ liste, offen }: { liste: Position[]; offen?: boo
           <Link className="prow" to={`/position/${p.id}`} key={p.id}>
             <span style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontWeight: 500 }}>{p.name}</div>
-              <div className="small">{zins(p.zinsPa)} · {fd(pd(p.startdatum))} bis {fd(pd(p.abschluss!.datum))} · {r.n} Tage</div>
+              <div className="small">{zinsText(p)} · {fd(pd(p.startdatum))} bis {fd(pd(p.abschluss!.datum))} · {r.n} Tage</div>
             </span>
             <span style={{ textAlign: "right" }}>
               <div style={{ fontWeight: 500 }}>{eur(p.abschluss!.auszahlung)}</div>

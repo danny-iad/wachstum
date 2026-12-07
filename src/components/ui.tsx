@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { ReactNode } from "react";
-import { istEtf, istMonatlich, letzteAbweichung, type Opt } from "../lib/compound";
-import { eur, pct, sg, zins } from "../lib/format";
+import { istAusschuettendEtf, istEtf, istMonatlich, letzteAbweichung, pd, zinsGesamt, type Opt } from "../lib/compound";
+import { eur, fd, pct, sg, zins } from "../lib/format";
 import type { Position } from "../lib/types";
 
 const svg = { fill: "none", stroke: "currentColor", strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
@@ -45,9 +45,24 @@ export const Kachel = ({ titel, children, className }: { titel: ReactNode; child
   </div>
 );
 
-export const chipText = (p: Position) => (istEtf(p) ? eur(p.sparrate!) + " / Monat" : zins(p.zinsPa));
-export const unterText = (p: Position) => (istEtf(p) ? `Sparplan ${eur(p.sparrate!)} / Monat` : `${zins(p.zinsPa)} p.a.`);
-export const modusText = (p: Position) => (istMonatlich(p) ? "Auszahlung monatlich" : "Zinsen werden wieder angelegt");
+/** «14,5 % + 1,5 % Bonus» */
+export const zinsText = (p: Position) => zins(p.zinsPa) + (!istEtf(p) && p.bonusPa ? ` + ${zins(p.bonusPa)} Bonus` : "");
+export const chipText = (p: Position) => (istEtf(p) ? eur(p.sparrate!) + " / Monat" : zins(zinsGesamt(p)));
+export const unterText = (p: Position) =>
+  istEtf(p) ? `Sparplan ${eur(p.sparrate!)} / Monat${istAusschuettendEtf(p) ? " · ausschüttend" : ""}` : `${zinsText(p)} p.a.`;
+export const modusText = (p: Position) =>
+  istMonatlich(p)
+    ? p.zinstermin === "stichtag"
+      ? `Zinszahlung monatlich am ${pd(p.startdatum).getDate()}.`
+      : "Zinszahlung am Monatsende"
+    : istEtf(p)
+      ? istAusschuettendEtf(p)
+        ? `ausschüttend (${INTERVALL[p.intervall ?? 12]})`
+        : "thesaurierend"
+      : "thesaurierend (Zinseszins)";
+export const INTERVALL: Record<number, string> = { 1: "monatlich", 3: "quartalsweise", 6: "halbjährlich", 12: "jährlich" };
+/** Laufzeit-Text: «Fälligkeit 26.08.2027» oder «Laufzeit offen». */
+export const laufzeitText = (p: Position) => (p.laufzeitEnde ? `Fälligkeit ${fd(pd(p.laufzeitEnde))}` : "Laufzeit offen");
 
 /** Abweichungs-Text mit Vorzeichen, negativ in Warnfarbe. */
 export function Abweichung({ diff, prozent }: { diff: number | null; prozent?: number | null }) {

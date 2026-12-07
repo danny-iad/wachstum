@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Chart, Legende, Segment, type Zeitraum } from "../components/Chart";
-import { Hero, Icon, LoeschButton, Zurueck } from "../components/ui";
-import { aktiv, ausgezahlt, eingezahlt, heute, istEtf, istMonatlich, pd, summe, wert } from "../lib/compound";
+import { Hero, Icon, laufzeitText, LoeschButton, modusText, unterText, Zurueck } from "../components/ui";
+import { aktiv, ausgezahlt, eingezahlt, heute, summe, wert } from "../lib/compound";
 import { verlauf } from "../lib/diagramm";
-import { eur, fd, sg, zins } from "../lib/format";
+import { eur, fd, sg } from "../lib/format";
 import { positionFarbe, strich, useStore } from "../store";
 import { Abgeschlossen } from "./Uebersicht";
 import { NichtGefunden } from "./NichtGefunden";
@@ -90,9 +90,7 @@ export function PlattformSeite() {
             <span style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 600 }}>{p.name}</div>
               <div className="small muted">
-                {istEtf(p)
-                  ? `Sparplan ${eur(p.sparrate!)} / Monat · seit ${fd(pd(p.startdatum))}`
-                  : `${zins(p.zinsPa)} p.a. · ${istMonatlich(p) ? "Auszahlung monatlich" : "seit " + fd(pd(p.startdatum))}`}
+                {unterText(p)} · {modusText(p)} · {laufzeitText(p)}
               </div>
             </span>
             <span style={{ textAlign: "right" }}>
