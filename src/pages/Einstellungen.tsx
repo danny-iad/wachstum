@@ -108,7 +108,7 @@ export function Einstellungen() {
           </p>
         ) : (
           <p className="small muted">
-            Im Browser gibt es keine Sperre. Die Daten liegen unverschlüsselt im Speicher dieses Browsers. Online sind sie verschlüsselt. Nutze die Web-Version nur auf eigenen Geräten und melde dich auf fremden ab. Für den Schutz per Fingerabdruck nutze die Android-App.
+            Ohne Anmeldung zeigt die Web-Version nichts an. Angemeldet bleibst du in diesem Browser, bis du dich abmeldest. Die Daten liegen dann unverschlüsselt im Speicher dieses Browsers, online sind sie verschlüsselt. Melde dich auf fremden Geräten nach der Nutzung ab. Für den Schutz per Fingerabdruck nutze die Android-App.
           </p>
         )}
       </div>

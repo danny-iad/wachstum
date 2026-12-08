@@ -31,10 +31,6 @@ export function SyncKarte() {
   return (
     <div className="card stack" style={{ gap: 12 }}>
       <h2>Synchronisierung</h2>
-      {st.phase === "start" && <p className="small muted">Verbindung wird geprüft …</p>}
-      {st.phase === "abgemeldet" && <Anmeldung />}
-      {st.phase === "passphrase" && <PassphraseForm email={st.email} neu={st.neu} />}
-      {st.phase === "wahl" && <Wahl online={st.online} lokal={st.lokal} />}
       {st.phase === "bereit" && <Bereit email={st.email} laeuft={st.laeuft} letzte={st.letzte} fehler={st.fehler} />}
     </div>
   );
@@ -49,26 +45,19 @@ function Meldungen({ fehler, info }: { fehler: string | null; info?: string | nu
   );
 }
 
-function Anmeldung() {
+export function Anmeldung() {
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const a = useAktion();
-  const senden = (ev: FormEvent, neu: boolean) => {
+  const senden = (ev: FormEvent) => {
     ev.preventDefault();
-    if (!email.trim() || !pw) return a.ausfuehren(async () => { throw new Error("Gib E-Mail und Passwort ein."); });
     return a.ausfuehren(async () => {
-      if (neu) {
-        if (pw.length < 8) throw new Error("Das Passwort braucht mindestens 8 Zeichen.");
-        const bestaetigen = await abgleich.registrieren(email.trim(), pw);
-        if (bestaetigen) a.setInfo("Konto angelegt. Bestätige den Link in deinem Postfach und melde dich dann hier an.");
-      } else {
-        await abgleich.anmelden(email.trim(), pw);
-      }
+      if (!email.trim() || !pw) throw new Error("Gib E-Mail und Passwort ein.");
+      await abgleich.anmelden(email.trim(), pw);
     });
   };
   return (
-    <form className="stack" style={{ gap: 12 }} noValidate onSubmit={(e) => senden(e, false)}>
-      <p className="small muted">Melde dich an, damit Web-Version und Android-App dieselben Daten haben. Die Daten werden auf dem Gerät verschlüsselt, bevor sie hochgeladen werden.</p>
+    <form className="stack" style={{ gap: 12 }} noValidate onSubmit={senden}>
       <div className="field">
         <label htmlFor="s-mail">E-Mail</label>
         <input className="input" id="s-mail" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -78,13 +67,12 @@ function Anmeldung() {
         <input className="input" id="s-pw" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
       </div>
       <Meldungen fehler={a.fehler} info={a.info} />
-      <button className="btn" disabled={a.laeuft}>Anmelden</button>
-      <button type="button" className="btn ghost" disabled={a.laeuft} onClick={(e) => senden(e, true)}>Konto anlegen</button>
+      <button className="btn" disabled={a.laeuft}>{a.laeuft ? "Wird angemeldet …" : "Anmelden"}</button>
     </form>
   );
 }
 
-function PassphraseForm({ email, neu }: { email: string; neu: boolean }) {
+export function PassphraseForm({ email, neu }: { email: string; neu: boolean }) {
   const [pp, setPp] = useState("");
   const [pp2, setPp2] = useState("");
   const a = useAktion();
@@ -128,7 +116,7 @@ function PassphraseForm({ email, neu }: { email: string; neu: boolean }) {
 type Anzahl = { plattformen: number; positionen: number };
 const txt = (x: Anzahl) => `${x.plattformen} Plattformen, ${x.positionen} Positionen`;
 
-function Wahl({ online, lokal }: { online: Anzahl; lokal: Anzahl }) {
+export function Wahl({ online, lokal }: { online: Anzahl; lokal: Anzahl }) {
   const a = useAktion();
   return (
     <div className="stack" style={{ gap: 10 }}>

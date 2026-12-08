@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { HashRouter, Link, NavLink, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { Sperre } from "./components/Sperre";
+import { Zugang } from "./components/Zugang";
 import { chipText, Icon } from "./components/ui";
 import { aktiv, heute, summe, wert } from "./lib/compound";
 import { eur } from "./lib/format";
@@ -77,23 +78,25 @@ export default function App() {
   return (
     <Sperre>
       <StoreProvider>
-        <HashRouter>
-          <Routes>
-            <Route element={<Rahmen />}>
-              <Route index element={<Uebersicht />} />
-              <Route path="plattform/:id" element={<PlattformSeite />} />
-              <Route path="position/:id" element={<PositionSeite />} />
-              <Route path="position/:id/bearbeiten" element={<Formular key="edit" />} />
-              <Route path="position/:id/abschliessen" element={<Abschliessen />} />
-              <Route path="position/:id/ist" element={<IstFormular />} />
-              <Route path="position/:id/ist/:datum" element={<IstFormular />} />
-              <Route path="neu" element={<Formular key="neu" />} />
-              <Route path="aufteilung" element={<Aufteilung />} />
-              <Route path="einstellungen" element={<Einstellungen />} />
-              <Route path="*" element={<NichtGefunden />} />
-            </Route>
-          </Routes>
-        </HashRouter>
+        <Zugang>
+          <HashRouter>
+            <Routes>
+              <Route element={<Rahmen />}>
+                <Route index element={<Uebersicht />} />
+                <Route path="plattform/:id" element={<PlattformSeite />} />
+                <Route path="position/:id" element={<PositionSeite />} />
+                <Route path="position/:id/bearbeiten" element={<Formular key="edit" />} />
+                <Route path="position/:id/abschliessen" element={<Abschliessen />} />
+                <Route path="position/:id/ist" element={<IstFormular />} />
+                <Route path="position/:id/ist/:datum" element={<IstFormular />} />
+                <Route path="neu" element={<Formular key="neu" />} />
+                <Route path="aufteilung" element={<Aufteilung />} />
+                <Route path="einstellungen" element={<Einstellungen />} />
+                <Route path="*" element={<NichtGefunden />} />
+              </Route>
+            </Routes>
+          </HashRouter>
+        </Zugang>
       </StoreProvider>
     </Sperre>
   );
