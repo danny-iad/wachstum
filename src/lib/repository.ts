@@ -15,7 +15,7 @@ const store = createStore("wachstum", "daten");
 export function pruefen(x: unknown): Zustand {
   const o = x as Partial<Zustand> | null;
   if (!o || !Array.isArray(o.plattformen) || !Array.isArray(o.positionen))
-    throw new Error("Die Datei enthält keine Wachstum-Daten.");
+    throw new Error("Die Datei enthält keine Finance-Tracking-Daten.");
   for (const p of o.positionen) {
     if (typeof p.id !== "string" || typeof p.plattformId !== "string" || typeof p.startkapital !== "number" || typeof p.startdatum !== "string")
       throw new Error("Die Datei enthält eine ungültige Position.");
@@ -41,7 +41,7 @@ export const indexedDbRepository: Repository = {
 
 /* ---------- Sicherung ---------- */
 
-const dateiname = () => `wachstum-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+const dateiname = () => `finance-tracking-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
 
 export async function exportieren(z: Zustand): Promise<void> {
   const json = JSON.stringify({ app: "wachstum", exportiert: new Date().toISOString(), ...z }, null, 2);
@@ -49,7 +49,7 @@ export async function exportieren(z: Zustand): Promise<void> {
     const { Filesystem, Directory, Encoding } = await import("@capacitor/filesystem");
     const { Share } = await import("@capacitor/share");
     const r = await Filesystem.writeFile({ path: dateiname(), data: json, directory: Directory.Cache, encoding: Encoding.UTF8 });
-    await Share.share({ title: "Wachstum-Sicherung", files: [r.uri] });
+    await Share.share({ title: "Finance-Tracking-Sicherung", files: [r.uri] });
     return;
   }
   const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));

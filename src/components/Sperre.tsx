@@ -21,8 +21,8 @@ export function Sperre({ children }: { children: ReactNode }) {
     try {
       const { BiometricAuth } = await import("@aparajita/capacitor-biometric-auth");
       await BiometricAuth.authenticate({
-        reason: "Wachstum entsperren",
-        androidTitle: "Wachstum entsperren",
+        reason: "Finance Tracking entsperren",
+        androidTitle: "Finance Tracking entsperren",
         androidSubtitle: "Fingerabdruck, Gesicht oder Geräte-PIN",
         allowDeviceCredential: true,
       });
@@ -56,7 +56,7 @@ export function Sperre({ children }: { children: ReactNode }) {
   if (!gesperrt) return <>{children}</>;
   return (
     <main className="sperre">
-      <div className="sidebrand">Wachstum</div>
+      <div className="sidebrand">Finance Tracking</div>
       <p className="muted">Die App ist gesperrt.</p>
       {fehler && <p className="errs" role="alert">{fehler}</p>}
       <button type="button" className="btn" onClick={entsperren} disabled={laeuft}>

@@ -1,4 +1,4 @@
-# Wachstum
+# Finance Tracking
 
 Persönliches Finanztool für P2P-Investments und ETF-Sparpläne. Läuft als Web-Version (GitHub Pages) und als Android-App (Capacitor). Daten werden optional über Supabase abgeglichen, Ende-zu-Ende-verschlüsselt mit einer Passphrase.
 

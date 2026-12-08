@@ -60,7 +60,7 @@ export function Uebersicht() {
     <div className="stack">
       <div className="row between">
         <div>
-          <div className="eyebrow">Wachstum</div>
+          <div className="eyebrow">Finance Tracking</div>
           <h1 className="title">Übersicht</h1>
         </div>
         <Link className="circle primary" to="/neu" aria-label="Neue Position hinzufügen">

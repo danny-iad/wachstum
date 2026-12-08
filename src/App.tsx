@@ -22,39 +22,39 @@ function Seitenleiste() {
   const act = aktiv(z.positionen);
   return (
     <aside className="side" aria-label="Navigation">
-      <span className="sidebrand">Wachstum</span>
-      <nav className="stack" style={{ gap: 20 }} aria-label="Hauptnavigation">
-        <div>
-          <NavLink className="sidelink" to="/" end><Icon.chart />Übersicht</NavLink>
-          <NavLink className="sidelink" to="/aufteilung"><Icon.torte />Aufteilung</NavLink>
-          <NavLink className="sidelink" to="/einstellungen"><Icon.zahnrad />Einstellungen</NavLink>
-        </div>
-        <div>
-          <div className="sidehead">PLATTFORMEN</div>
-          {z.plattformen.map((pl) => {
-            const l = act.filter((p) => p.plattformId === pl.id);
-            return (
-              <div key={pl.id}>
-                <NavLink className="sidelink" to={`/plattform/${pl.id}`} style={{ fontWeight: 600 }}>
-                  <i className="dot" style={{ background: plattformFarbe(z, pl.id) }} />
-                  <span style={{ flex: 1 }}>{pl.name}</span>
-                  <span className="small muted" style={{ fontWeight: 500 }}>{eur(summe(l, (p) => wert(p, t, opt)))}</span>
+      <span className="sidebrand">Finance Tracking</span>
+      <nav aria-label="Hauptnavigation">
+        <NavLink className="sidelink" to="/" end><Icon.chart />Übersicht</NavLink>
+        <NavLink className="sidelink" to="/aufteilung"><Icon.torte />Aufteilung</NavLink>
+      </nav>
+      <nav aria-label="Plattformen">
+        <div className="sidehead">PLATTFORMEN</div>
+        {z.plattformen.map((pl) => {
+          const l = act.filter((p) => p.plattformId === pl.id);
+          return (
+            <div className="sidegruppe" key={pl.id}>
+              <NavLink className="sidelink" to={`/plattform/${pl.id}`} style={{ fontWeight: 600 }}>
+                <i className="dot" style={{ background: plattformFarbe(z, pl.id) }} />
+                <span style={{ flex: 1 }}>{pl.name}</span>
+                <span className="small muted" style={{ fontWeight: 500 }}>{eur(summe(l, (p) => wert(p, t, opt)))}</span>
+              </NavLink>
+              {l.map((p) => (
+                <NavLink className="sidelink sub" to={`/position/${p.id}`} key={p.id}>
+                  <span style={{ flex: 1 }}>{p.name}</span>
+                  <span className="small muted">{chipText(p)}</span>
                 </NavLink>
-                {l.map((p) => (
-                  <NavLink className="sidelink sub" to={`/position/${p.id}`} key={p.id}>
-                    <span style={{ flex: 1 }}>{p.name}</span>
-                    <span className="small muted">{chipText(p)}</span>
-                  </NavLink>
-                ))}
-              </div>
-            );
-          })}
-        </div>
+              ))}
+            </div>
+          );
+        })}
       </nav>
       <div className="stack" style={{ gap: 8 }}>
         <Link className="btn klein" to="/neu"><Icon.plus />Neue Position</Link>
         <Link className="btn ghost klein" to="/neu?plattform=neu">Neue Plattform</Link>
       </div>
+      <nav className="sidefuss" aria-label="Einstellungen">
+        <NavLink className="sidelink" to="/einstellungen"><Icon.zahnrad />Einstellungen</NavLink>
+      </nav>
     </aside>
   );
 }

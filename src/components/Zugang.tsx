@@ -13,7 +13,7 @@ export function Zugang({ children }: { children: ReactNode }) {
 
   return (
     <main className="sperre" style={{ textAlign: "left", alignItems: "stretch" }}>
-      <div className="sidebrand" style={{ textAlign: "center" }}>Wachstum</div>
+      <div className="sidebrand" style={{ textAlign: "center" }}>Finance Tracking</div>
       <div className="card stack" style={{ gap: 12 }}>
         {st.phase === "abgemeldet" && (
           <>

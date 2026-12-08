@@ -1,4 +1,4 @@
-# Wachstum – Projektanweisungen
+# Finance Tracking (Projektordner «wachstum») – Projektanweisungen
 
 Antworte immer auf Deutsch.
 
